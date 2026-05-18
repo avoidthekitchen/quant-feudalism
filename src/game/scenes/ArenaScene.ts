@@ -45,6 +45,13 @@ import {
 } from "../bug-movement";
 import { createEnemySpawnPlan, type EnemyType } from "../enemies";
 import { getAttackCardDefinition } from "../card-catalog";
+import { Player3dLayer } from "../player-3d-layer";
+import {
+  resolvePlayer3dOptions,
+  resolvePlayer3dPresentation,
+  resolvePlayer3dVisualState,
+  type Player3dOptions,
+} from "../player-3d-visual";
 import {
   ACTOR_DISPLAY_SCALE,
   DRONE_SHEET_KEY,
@@ -322,6 +329,12 @@ export class ArenaScene extends Phaser.Scene {
   private ghostSprite?: Phaser.GameObjects.Sprite;
   private currentGhostAnim = "";
   private readonly diagnostics = new ArenaDiagnostics();
+  private player3dOptions: Player3dOptions = {
+    enabled: false,
+    debugAlignment: false,
+  };
+  private player3dLayer?: Player3dLayer;
+  private player3dLayerFailed = false;
 
   constructor() {
     super(SCENES.arena);
@@ -376,7 +389,9 @@ export class ArenaScene extends Phaser.Scene {
     this.collapsePlayback = undefined;
     this.ghostReplay = undefined;
     this.currentGhostAnim = "";
+    this.player3dLayerFailed = false;
     this.destroyCooldownIndicators();
+    this.destroyPlayer3dLayer();
 
     this.cameras.main.setBackgroundColor(0x070b12);
     this.physics.world.setBounds(0, 0, this.arenaWidth, this.arenaHeight);
@@ -420,6 +435,7 @@ export class ArenaScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
     this.cameras.main.setRoundPixels(true);
     this.cameras.main.setZoom(1);
+    this.createPlayer3dLayer();
     this.blurFilter = this.cameras.main.filters!.external.addBlur(
       0,
       1,
@@ -502,6 +518,7 @@ export class ArenaScene extends Phaser.Scene {
       this.destroyAttackQueueHud();
       this.destroyAllProjectiles();
       this.destroyAllDrones();
+      this.destroyPlayer3dLayer();
     });
   }
 
@@ -509,6 +526,7 @@ export class ArenaScene extends Phaser.Scene {
     this.diagnostics.beginFrame();
 
     if (this.deathSequenceActive) {
+      this.updatePlayer3dLayer(delta);
       this.diagnostics.endFrame(delta, this.diagnosticsContext());
       return;
     }
@@ -516,6 +534,7 @@ export class ArenaScene extends Phaser.Scene {
     if (this.collapsePlayback) {
       this.timeSubsystem("collapsePlayback", () => this.updateCollapsePlayback(delta));
       this.timeSubsystem("quantumTrail", () => this.updateQuantumTrail());
+      this.updatePlayer3dLayer(delta);
       this.diagnostics.endFrame(delta, this.diagnosticsContext());
       return;
     }
@@ -526,6 +545,7 @@ export class ArenaScene extends Phaser.Scene {
         this.resumeHitstopPhysics();
       }
       this.updateVisuals();
+      this.updatePlayer3dLayer(delta);
       this.diagnostics.endFrame(delta, this.diagnosticsContext());
       return;
     }
@@ -598,7 +618,71 @@ export class ArenaScene extends Phaser.Scene {
     this.timeSubsystem("recordSnapshot", () => this.recordSnapshotIfDue());
     this.timeSubsystem("quantumTrail", () => this.updateQuantumTrail());
     this.updateGhostReplay(delta);
+    this.updatePlayer3dLayer(delta);
     this.diagnostics.endFrame(delta, this.diagnosticsContext());
+  }
+
+  private createPlayer3dLayer(): void {
+    this.player3dOptions = resolvePlayer3dOptions(globalThis.location?.search ?? "");
+    this.player3dLayerFailed = false;
+
+    if (!this.player3dOptions.enabled) {
+      this.player.setVisible(true);
+      return;
+    }
+
+    const parent = this.game.canvas.parentElement;
+    if (!parent) {
+      this.player3dLayerFailed = true;
+      this.player.setVisible(true);
+      return;
+    }
+
+    try {
+      this.player3dLayer = new Player3dLayer({
+        parent,
+        width: this.scale.width,
+        height: this.scale.height,
+      });
+    } catch (error) {
+      console.warn("3D player layer disabled after initialization failure.", error);
+      this.player3dLayerFailed = true;
+      this.player.setVisible(true);
+    }
+  }
+
+  private updatePlayer3dLayer(deltaMs: number): void {
+    const layerReady = Boolean(this.player3dLayer?.ready) && !this.player3dLayerFailed;
+    const presentation = resolvePlayer3dPresentation({
+      options: this.player3dOptions,
+      layerReady,
+    });
+
+    this.player.setVisible(presentation.showPhaserProxy);
+
+    if (!this.player3dLayer) {
+      return;
+    }
+
+    this.player3dLayer.update({
+      visualState: resolvePlayer3dVisualState({
+        position: { x: this.player.x, y: this.player.y },
+        velocity: { x: this.velocity.x, y: this.velocity.y },
+        facing: this.playerFacing,
+        angle: this.player.angle,
+        dashTimer: this.dashTimer,
+        playerAttackTimer: this.playerAttackTimer,
+      }),
+      cameraState: {
+        scrollX: this.cameras.main.scrollX,
+        scrollY: this.cameras.main.scrollY,
+        zoom: this.cameras.main.zoom,
+      },
+      width: this.scale.width,
+      height: this.scale.height,
+      deltaMs,
+      visible: presentation.show3dPlayer,
+    });
   }
 
   private drawArenaFloor(): void {
@@ -2725,6 +2809,13 @@ export class ArenaScene extends Phaser.Scene {
     this.refundAura = undefined;
   }
 
+  private destroyPlayer3dLayer(): void {
+    this.player3dLayer?.dispose();
+    this.player3dLayer = undefined;
+    this.player3dLayerFailed = false;
+    this.player?.setVisible(true);
+  }
+
   private updateExtractionPrompt(): void {
     const gateDistance = Phaser.Math.Distance.Between(
       this.player.x,
@@ -2834,6 +2925,7 @@ export class ArenaScene extends Phaser.Scene {
     gameState.finishArena(status, note, this.arenaElapsedTimeMs);
     this.clearTransientVisuals();
     this.destroyCooldownIndicators();
+    this.destroyPlayer3dLayer();
 
     const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     playerBody.stop();
@@ -3556,6 +3648,10 @@ export class ArenaScene extends Phaser.Scene {
 
   private resumeHitstopPhysics(): void {
     if (!this.hitstopPhysicsPaused) {
+      return;
+    }
+    if (!this.physics.world) {
+      this.hitstopPhysicsPaused = false;
       return;
     }
     this.physics.world.resume();

@@ -389,6 +389,14 @@ h1 {
   image-rendering: crisp-edges;
 }
 
+.game-root > canvas.player-3d-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  image-rendering: auto;
+}
+
 .arena-prompt {
   position: absolute;
   top: 14px;

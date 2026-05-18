@@ -112,6 +112,10 @@ _Avoid_: Build, loadout
 The transition from an **Active Window** to a **Preparing Window**, either because no queued attack card can be afforded or because the player ends the cycle early.
 _Avoid_: End turn
 
+**3D Character Visual Layer**:
+A cosmetic arena rendering layer that presents low-poly character models while the arena simulation remains authoritative elsewhere.
+_Avoid_: 3D gameplay, 3D combat system, Three.js mode
+
 ## Relationships
 
 - A **Cycle** contains exactly one **Active Window** and exactly one **Preparing Window**.
@@ -200,6 +204,24 @@ _Avoid_: End turn
 - Shuffling is a visible part of dealing new **Attack Cards**, not an additional penalty after the **Preparing Window**.
 - The **Active Window** can begin while **Attack Cards** are still visibly dealing into the **Attack Queues**.
 - Current deck state is part of authoritative arena state for Collapse.
+- The **3D Character Visual Layer** does not own movement, collision, attack resolution, **Dash**, **Collapse**, or arena camera authority.
+- When the **3D Character Visual Layer** disagrees with authoritative arena state, the authoritative arena state wins.
+- The first **3D Character Visual Layer** slice applies only to the live player character.
+- **Bugs**, **Hoppers**, projectiles, arena telegraphs, arena terrain, **Attack Queues**, and **Collapse** ghost replay remain in the existing arena presentation during the first **3D Character Visual Layer** slice.
+- The first **3D Character Visual Layer** slice uses a separate transparent rendering surface layered with the existing arena presentation.
+- Camera alignment between the **3D Character Visual Layer** and authoritative arena state is required for the first slice.
+- Natural depth interleaving between the **3D Character Visual Layer** and existing arena terrain is outside the first slice.
+- The first **3D Character Visual Layer** slice uses a repo-owned prototype player model that improves on the current character direction without being treated as final art.
+- The first **3D Character Visual Layer** implementation may use a procedural low-poly prototype player model, but the visual contract should support replacement with a GLB player model later.
+- The existing player sprite remains available as the authoritative physics proxy, automatic visual fallback, and debug alignment reference during the first **3D Character Visual Layer** slice.
+- The first **3D Character Visual Layer** slice is gated by a developer-facing feature flag or debug toggle until it is proven stable.
+- The first **3D Character Visual Layer** player model represents only the existing idle, run, attack, and dash player action states.
+- Damage, death, **Refund**, and **Collapse** presentation remain in the existing arena presentation during the first **3D Character Visual Layer** slice.
+- The first **3D Character Visual Layer** slice uses an orthographic character view to preserve arena readability and alignment.
+- The first **3D Character Visual Layer** slice is judged at normal arena gameplay scale rather than close-up model fidelity.
+- The first **3D Character Visual Layer** slice should preserve stable 60 FPS desktop arena play.
+- The first **3D Character Visual Layer** slice introduces Three.js as the only new runtime rendering dependency.
+- The first **3D Character Visual Layer** slice requires browser-based visual verification in addition to build checks.
 
 ## Example Dialogue
 
