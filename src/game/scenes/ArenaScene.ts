@@ -63,6 +63,7 @@ import {
   spriteAnimationKey,
   spriteFrameName,
 } from "../generated-art";
+import { FrogWizardRenderer, type FrogWizardAction } from "../frog-wizard";
 import { playBackgroundMusic } from "../music";
 import {
    extractHistoryRange,
@@ -339,6 +340,8 @@ export class ArenaScene extends Phaser.Scene {
   private ghostShadow?: Phaser.GameObjects.Image;
   private ghostSprite?: Phaser.GameObjects.Sprite;
   private currentGhostAnim = "";
+  private frogWizard = new FrogWizardRenderer();
+  private frogWizardAction: FrogWizardAction = "idle";
   private readonly diagnostics = new ArenaDiagnostics();
 
   constructor() {
@@ -363,6 +366,9 @@ export class ArenaScene extends Phaser.Scene {
     this.hitstopRemainingMs = 0;
     this.hitstopPhysicsPaused = false;
     this.playerFacing = "s";
+    this.frogWizard.destroy();
+    this.frogWizard = new FrogWizardRenderer();
+    this.frogWizardAction = "idle";
     this.currentPlayerAnim = "";
     this.cooldownRemainingMs = {
       dash: 0,
@@ -486,6 +492,14 @@ export class ArenaScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
     this.input.on("pointerdown", this.handlePointerDown, this);
 
+    this.frogWizard.mount(this.game.canvas.parentElement!);
+    const baseUrl = import.meta.env.BASE_URL;
+    this.frogWizard.load(baseUrl).then(() => {
+      this.player.setVisible(false);
+    }).catch((err: unknown) => {
+      console.warn("[frog-wizard] Failed to load model:", err);
+    });
+
     this.cursors = this.input.keyboard!.addKeys("W,A,S,D,F,Q,E,SPACE") as ArenaScene["cursors"];
 
     const diagKey = this.input.keyboard!.addKey("BACKTICK");
@@ -523,6 +537,7 @@ export class ArenaScene extends Phaser.Scene {
       this.destroyAttackQueueHud();
       this.destroyAllProjectiles();
       this.destroyAllDrones();
+      this.frogWizard.destroy();
     });
   }
 
@@ -586,6 +601,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     this.updateVisuals();
+    this.syncFrogWizard(delta);
     this.updateExtractionPrompt();
     this.updateCooldownIndicators();
     this.updateAttackQueueHud();
@@ -981,6 +997,32 @@ export class ArenaScene extends Phaser.Scene {
 
   private shouldMirrorFacing(direction: SpriteDirection): boolean {
     return direction === "w" || direction === "nw" || direction === "sw";
+  }
+
+  private syncFrogWizard(delta: number): void {
+    if (!this.frogWizard.ready) return;
+
+    const cam = this.cameras.main;
+    this.frogWizard.setScreenPosition(
+      this.player.x,
+      this.player.y,
+      cam.scrollX,
+      cam.scrollY,
+      cam.zoom,
+    );
+
+    const facingAngle = this.angleForDirection(this.playerFacing);
+    this.frogWizard.setDirection(facingAngle);
+
+    const nextAction: FrogWizardAction =
+      this.dashTimer > 0 ? "dash"
+      : this.playerAttackTimer > 0 || this.rangedMovementPauseTimer > 0 ? "attack"
+      : this.velocity.lengthSq() > 256 ? "run"
+      : "idle";
+    this.frogWizardAction = nextAction;
+    this.frogWizard.playAnimation(this.frogWizardAction);
+
+    this.frogWizard.update(delta);
   }
 
   private directionFromVector(vector: Phaser.Math.Vector2, fallback: SpriteDirection): SpriteDirection {
